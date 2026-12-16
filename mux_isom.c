@@ -156,6 +156,9 @@ typedef struct
 	u32 amr_mode_set;
 	Bool has_seig;
 	u64 empty_init_dur;
+	/*Bevara: decode time of the first sample minus the start of the service, in source timescale*/
+	Bool has_init_dts_diff;
+	s64 init_dts_diff;
 	u32 raw_audio_bytes_per_sample, raw_samplerate;
 	u64 dts_patch;
 
@@ -7430,6 +7433,14 @@ static void mp4_mux_update_init_edit(GF_MP4MuxCtx *ctx, TrackWriter *tkw, u64 mi
 		dts_diff = (s64) tkw->ts_shift - dts_diff;
 	}
 	if (ctx->is_rewind) dts_diff = -dts_diff;
+	/*Bevara: the start of the service is a composition time, this difference uses
+	 * a decode time. They are the same unless the track has B-frames: its empty
+	 * edit is then computed again once all its samples are known, see
+	 * mp4_mux_update_edit_list_for_bframes*/
+	else if (!skip_adjust) {
+		tkw->init_dts_diff = dts_diff;
+		tkw->has_init_dts_diff = GF_TRUE;
+	}
 	//negative could happen due to rounding, ignore them
 	if (dts_diff <= (gf_sys_old_arch_compat() ? 0 : 1)) return;
 
@@ -7439,7 +7450,8 @@ static void mp4_mux_update_init_edit(GF_MP4MuxCtx *ctx, TrackWriter *tkw, u64 mi
 		gf_isom_remove_edits(ctx->file, tkw->track_num);
 
 		gf_isom_set_edit(ctx->file, tkw->track_num, 0, dur, dts_diff, GF_ISOM_EDIT_EMPTY);
-		gf_isom_set_edit(ctx->file, tkw->track_num, dur, 0, 0, GF_ISOM_EDIT_NORMAL);
+		/*Bevara: keep skipping the samples an audio encoder adds in front*/
+		gf_isom_set_edit(ctx->file, tkw->track_num, dur, 0, (tkw->ts_delay<0) ? -tkw->ts_delay : 0, GF_ISOM_EDIT_NORMAL);
 		tkw->empty_init_dur = (u64) dur;
 	}
 }
@@ -8294,6 +8306,16 @@ static void mp4_mux_update_edit_list_for_bframes(GF_MP4MuxCtx *ctx, TrackWriter 
 
 	max_cts = tkw->max_cts - tkw->min_neg_ctts;
 	min_cts = tkw->min_cts - tkw->min_neg_ctts;
+
+	/*Bevara: the edit list below removes the reordering delay, so the empty edit
+	 * must go from the start of the service to the first composition time. Counted
+	 * from the first decode time, it came out short by that delay, or missing: a
+	 * video starting after its sound, as in most transport streams, was shown too
+	 * early. A source that gives its own delay is already compensated.*/
+	if (tkw->has_init_dts_diff && !gf_filter_pid_get_property(tkw->ipid, GF_PROP_PID_DELAY)) {
+		s64 cts_diff = tkw->init_dts_diff + gf_timestamp_rescale_signed((s64) tkw->min_cts, tkw->tk_timescale, tkw->src_timescale);
+		tkw->empty_init_dur = (cts_diff>1) ? gf_timestamp_rescale(cts_diff, tkw->src_timescale, ctx->moovts) : 0;
+	}
 
 	if (min_cts || tkw->empty_init_dur) {
 		max_cts -= min_cts;

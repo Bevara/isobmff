@@ -1,6 +1,6 @@
 {
     "name": "isobmff",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "description": "ISOBMF demultiplexer/multiplexer",
     "filters": [
         "mp4dmx",

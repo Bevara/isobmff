@@ -24,6 +24,7 @@
  */
 
 #include "isoffin.h"
+#include "omaf.h"
 #include <gpac/iso639.h>
 #include <gpac/base_coding.h>
 #include <gpac/media_tools.h>
@@ -1516,6 +1517,8 @@ static void isor_declare_track(ISOMReader *read, ISOMChannel *ch, u32 track, u32
 				gf_filter_pid_set_property(ch->pid, GF_PROP_PID_VR_POSE, NULL);
 			}
 		}
+		//Bevara: OMAF files, see omaf.c
+		isor_declare_omaf(ch->owner->mov, ch->track, stsd_idx, ch->pid);
 	}
 	if (m_subtype!=GF_QT_SUBTYPE_LPCM) {
 		sr = nb_ch = nb_bps = 0;

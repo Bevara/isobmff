@@ -17,6 +17,7 @@ SET(ISOBMFF_SRC
         ${CMAKE_CURRENT_SOURCE_DIR}/isom_write.c
         ${CMAKE_CURRENT_SOURCE_DIR}/isoffin_read.c
         ${CMAKE_CURRENT_SOURCE_DIR}/isoffin_load.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/omaf.c
         ${CMAKE_CURRENT_SOURCE_DIR}/isoffin_read_ch.c
         ${CMAKE_CURRENT_SOURCE_DIR}/isom_tools.c
         ${CMAKE_CURRENT_SOURCE_DIR}/mux_isom.c

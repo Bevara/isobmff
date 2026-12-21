@@ -1,12 +1,12 @@
 {
     "name": "isobmff",
-    "version": "1.0.10",
+    "version": "1.0.11",
     "description": "ISOBMF demultiplexer/multiplexer",
     "filters": [
         "mp4dmx",
         "mp4mx"
     ],
-    "help": "This filter multiplexes and demultiplexes ISOBMF (14496-12 and derived specifications).",
+    "help": "This filter multiplexes and demultiplexes ISOBMF (14496-12 and derived specifications). It reads the projection, region-wise packing, rotation and stereo layout of 360-degree videos in OMAF (23090-2).",
     "support": [
         "image",
         "audio",
@@ -36,7 +36,8 @@
         "mm_solver_1.0.6",
         "mm_solver_1.0.7",
         "mm_solver_1.0.8",
-        "mm_solver_1.0.9"
+        "mm_solver_1.0.9",
+        "mm_solver_1.0.11"
     ],
     "patents": {
         "status": "expired",

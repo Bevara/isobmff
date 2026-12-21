@@ -141,9 +141,9 @@ static u32 gf_isom_probe_type(u32 type)
 	case GF_ISOM_BOX_TYPE_UDTA:
 	case GF_ISOM_BOX_TYPE_META:
 	case GF_ISOM_BOX_TYPE_VOID:
-	case GF_ISOM_BOX_TYPE_JP:
 	case GF_QT_BOX_TYPE_WIDE:
 		return 1;
+//	case GF_ISOM_BOX_TYPE_JP: we no longer accept JP2 as possible isobmf, it is not
 	default:
 		return 0;
 	}
@@ -6754,6 +6754,33 @@ GF_Err gf_isom_get_sample_references(GF_ISOFile *the_file, u32 trackNumber, u32 
 		*nb_refs = ent->nb_refs;
 		*refs = ent->sample_refs;
 	}
+	return GF_OK;
+}
+
+GF_EXPORT
+GF_Err gf_isom_get_preselection_info(GF_ISOFile *the_file, u8 **data, u32 *size)
+{
+	if (!the_file) return GF_BAD_PARAM;
+
+	GF_MetaBox *meta = (GF_MetaBox*)gf_isom_get_meta(the_file, GF_TRUE, 0);
+	if (!meta) return GF_NOT_FOUND;
+
+	GF_GroupListBox *grpl = (GF_GroupListBox*)gf_isom_box_find_child(meta->child_boxes, GF_ISOM_BOX_TYPE_GRPL);
+	if (!grpl) return GF_NOT_FOUND;
+
+	GF_BitStream *bs = gf_bs_new(NULL, 0, GF_BITSTREAM_WRITE);
+	GF_List *childs = grpl->child_boxes;
+
+	for (u32 i=0; i<gf_list_count(childs); i++) {
+		GF_Box *child = gf_list_get(childs, i);
+		if (child->type == GF_ISOM_BOX_TYPE_PRSL) {
+			gf_isom_box_write(child, bs);
+		}
+	}
+
+	gf_bs_get_content(bs, data, size);
+	gf_bs_del(bs);
+
 	return GF_OK;
 }
 

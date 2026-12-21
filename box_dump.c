@@ -114,7 +114,7 @@ GF_Err gf_isom_box_array_dump(GF_List *list, FILE * trace, u16 parent_internal_f
 }
 
 #ifdef GPAC_HAS_QJS
-static void gf_isom_dump_js_cleanup();
+void gf_isom_dump_js_cleanup();
 #endif
 
 static Bool dump_skip_samples = GF_FALSE;
@@ -447,6 +447,17 @@ GF_Err kind_box_dump(GF_Box *a, FILE * trace)
 	gf_isom_box_dump_start(a, "KindBox", trace);
 	gf_fprintf(trace, "schemeURI=\"%s\" value=\"%s\">\n", p->schemeURI, (p->value ? p->value : ""));
 	gf_isom_box_dump_done("KindBox", a, trace);
+	return GF_OK;
+}
+
+GF_Err ctlc_box_dump(GF_Box *a, FILE * trace)
+{
+	GF_ContentTypeForLoudnessControlBox *p;
+
+	p = (GF_ContentTypeForLoudnessControlBox *)a;
+	gf_isom_box_dump_start(a, "ContentTypeForLoudnessControlBox", trace);
+	gf_fprintf(trace, "content_type=\"%u\">\n", p->content_type);
+	gf_isom_box_dump_done("ContentTypeForLoudnessControlBox", a, trace);
 	return GF_OK;
 }
 
@@ -3734,7 +3745,7 @@ void dump_ttxt_sample(FILE *dump, GF_TextSample *s_txt, u64 ts, u32 timescale, u
 {
 	GF_Box *a;
 	u32 len, j;
-	u32 shift_offset[20];
+	u32 *shift_offset = NULL;
 	u32 so_count;
 	char szDur[100];
 	gf_fprintf(dump, "<TextSample sampleTime=\"%s\" sampleDescriptionIndex=\"%d\"", tx3g_format_time(ts, timescale, szDur, GF_FALSE), di);
@@ -3772,6 +3783,14 @@ void dump_ttxt_sample(FILE *dump, GF_TextSample *s_txt, u64 ts, u32 timescale, u
 		}
 		if (len != GF_UTF8_FAIL) {
 			utf16Line[len] = 0;
+			/* Each CRLF consumes two UTF-16 code units. */
+			if (len>1) {
+				shift_offset = gf_malloc(sizeof(u32) * (len/2));
+				if (!shift_offset) {
+					gf_free(utf16Line);
+					return;
+				}
+			}
 			for (j=0; j<len; j++) {
 				if ((utf16Line[j]=='\n') || (utf16Line[j]=='\r') || (utf16Line[j]==0x85) || (utf16Line[j]==0x2028) || (utf16Line[j]==0x2029) ) {
 					gf_fprintf(dump, "\n");
@@ -3881,6 +3900,7 @@ void dump_ttxt_sample(FILE *dump, GF_TextSample *s_txt, u64 ts, u32 timescale, u
 	}
 
 	gf_fprintf(dump, "</TextSample>\n");
+	if (shift_offset) gf_free(shift_offset);
 
 }
 static GF_Err gf_isom_dump_ttxt_track(GF_ISOFile *the_file, u32 track, FILE *dump, GF_TextDumpType dump_type)
@@ -3903,6 +3923,7 @@ static GF_Err gf_isom_dump_ttxt_track(GF_ISOFile *the_file, u32 track, FILE *dum
 	}
 
 	txt_e = (GF_Tx3gSampleEntryBox *)gf_list_get(trak->Media->information->sampleTable->SampleDescription->child_boxes, 0);
+	if (!txt_e) return GF_ISOM_INVALID_FILE;
 	switch (txt_e->type) {
 	case GF_ISOM_BOX_TYPE_TX3G:
 	case GF_ISOM_BOX_TYPE_TEXT:
@@ -6668,6 +6689,62 @@ GF_Err grptype_box_dump(GF_Box *a, FILE * trace)
 	return GF_OK;
 }
 
+GF_Err prsl_box_dump(GF_Box *a, FILE * trace)
+{
+	GF_PreselectionGroupBox *ptr = (GF_PreselectionGroupBox *) a;
+	gf_isom_box_dump_start(a, "PreselectionGroupBox", trace);
+	gf_fprintf(trace, "group_id=\"%d\" ", ptr->group_id);
+	gf_fprintf(trace, "entity_id_count=\"%d\" ", ptr->entity_id_count);
+	for(u32 i=0; i<ptr->entity_id_count; i++) {
+		gf_fprintf(trace, "entity_id_%d=\"%d\" ", i, ptr->entity_ids[i]);
+	}
+	if ((ptr->flags & GF_ISOM_PRESELECTION_TAG_PRESENT) && ptr->preselection_tag) {
+		gf_fprintf(trace, "preselection_tag=\"%s\" ", ptr->preselection_tag);
+	}
+	if (ptr->flags & GF_ISOM_SELECTION_PRIORITY_PRESENT) {
+		gf_fprintf(trace, "selection_priority=\"%d\" ", ptr->selection_priority);
+	}
+	if ((ptr->flags & GF_ISOM_INTERLEAVING_TAG_PRESENT) && ptr->interleaving_tag) {
+		gf_fprintf(trace, "interleaving_tag=\"%d\" ", ptr->interleaving_tag);
+	}
+	gf_fprintf(trace, ">\n");
+	gf_isom_box_dump_done("PreselectionGroupBox", a, trace);
+	return GF_OK;
+}
+
+GF_Err ardi_box_dump(GF_Box *a, FILE * trace)
+{
+	GF_AudioRenderingIndicationBox *ptr = (GF_AudioRenderingIndicationBox *) a;
+	gf_isom_box_dump_start(a, "AudioRenderingIndicationBox", trace);
+	gf_fprintf(trace, "audio_rendering_indication=\"%d\" ", ptr->audio_rendering_indication);
+	gf_fprintf(trace, ">\n");
+	gf_isom_box_dump_done("AudioRenderingIndicationBox", a, trace);
+	return GF_OK;
+}
+
+GF_Err labl_box_dump(GF_Box *a, FILE * trace)
+{
+	GF_LabelBox *ptr = (GF_LabelBox *) a;
+	gf_isom_box_dump_start(a, "LabelBox", trace);
+	gf_fprintf(trace, "is_group_label=\"%s\" ", ptr->flags & GF_ISOM_IS_GROUP_LABEL ? "yes" : "no");
+	gf_fprintf(trace, "label_id=\"%s\" ", ptr->label_id);
+	gf_fprintf(trace, "language=\"%s\" ", ptr->language);
+	gf_fprintf(trace, "label=\"%s\" ", ptr->label);
+	gf_fprintf(trace, ">\n");
+	gf_isom_box_dump_done("LabelBox", a, trace);
+	return GF_OK;
+}
+
+GF_Err diap_box_dump(GF_Box *a, FILE * trace)
+{
+	GF_DialogueProcessingBox *ptr = (GF_DialogueProcessingBox *) a;
+	gf_isom_box_dump_start(a, "DialogueProcessingBox", trace);
+	gf_fprintf(trace, "dialog_gain=\"%d\" ", ptr->dialog_gain);
+	gf_fprintf(trace, ">\n");
+	gf_isom_box_dump_done("DialogueProcessingBox", a, trace);
+	return GF_OK;
+}
+
 GF_Err stvi_box_dump(GF_Box *a, FILE * trace)
 {
 	GF_StereoVideoBox *ptr = (GF_StereoVideoBox *) a;
@@ -7640,7 +7717,7 @@ void js_dump_error(JSContext *ctx);
 
 static char *js_pref = "import { Bitstream as BS } from 'gpaccore'\n \
 \
-function _gpac_parse_box(ab) => {\n\
+const _gpac_parse_box = function(ab) {\n\
 let bs = ab.byteLength ? new BS(ab) : null;\n\
 ";
 
@@ -7770,8 +7847,8 @@ void dump_element(JSContext *ctx, FILE *trace, const char *name, JSValue obj, Bo
 	}
 }
 
-static JSRuntime *rt = NULL;
-static JSContext *ctx = NULL;
+static JSRuntime *isodump_rt = NULL;
+static JSContext *isodump_ctx = NULL;
 
 GF_Err dump_js_data(u8 *data, u32 size, u32 b4cc, u32 par_type, GF_Box *box, FILE *trace, char *szPath)
 {
@@ -7780,10 +7857,10 @@ GF_Err dump_js_data(u8 *data, u32 size, u32 b4cc, u32 par_type, GF_Box *box, FIL
 	u8 *file;
 	u32 blen, flen;
 
-	if (!rt) {
-		rt = JS_NewRuntime();
-		ctx = JS_NewContext(rt);
-		qjs_module_init_gpaccore(ctx);
+	if (!isodump_rt) {
+		isodump_rt = JS_NewRuntime();
+		isodump_ctx = JS_NewContext(isodump_rt);
+		qjs_module_init_gpaccore(isodump_ctx);
 	}
 
 	gf_dynstrcat(&buf, js_pref, NULL);
@@ -7793,66 +7870,66 @@ GF_Err dump_js_data(u8 *data, u32 size, u32 b4cc, u32 par_type, GF_Box *box, FIL
 	gf_dynstrcat(&buf, js_suf, NULL);
 	blen = (u32) strlen(buf);
 
-	JSValue ret = JS_Eval(ctx, (char *)buf, blen, szPath, JS_EVAL_TYPE_MODULE);
+	JSValue ret = JS_Eval(isodump_ctx, (char *)buf, blen, szPath, JS_EVAL_TYPE_MODULE);
 	if (JS_IsException(ret)) {
 		e = GF_BAD_PARAM;
-		js_dump_error(ctx);
+		js_dump_error(isodump_ctx);
 	}
-	JS_FreeValue(ctx, ret);
+	JS_FreeValue(isodump_ctx, ret);
 	gf_free(buf);
 
 	if (!e) {
 		JSValue js_print(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv);
 
-		JSValue global_obj = JS_GetGlobalObject(ctx);
-		JS_SetPropertyStr(ctx, global_obj, "print", JS_NewCFunction(ctx, js_print, "print", 1));
-		JS_SetPropertyStr(ctx, global_obj, "alert", JS_NewCFunction(ctx, js_print, "alert", 1));
+		JSValue global_obj = JS_GetGlobalObject(isodump_ctx);
+		JS_SetPropertyStr(isodump_ctx, global_obj, "print", JS_NewCFunction(isodump_ctx, js_print, "print", 1));
+		JS_SetPropertyStr(isodump_ctx, global_obj, "alert", JS_NewCFunction(isodump_ctx, js_print, "alert", 1));
 
-		JSValue obj = JS_NewObject(ctx);
+		JSValue obj = JS_NewObject(isodump_ctx);
 		char szName[100];
 		sprintf(szName, "%s", gf_4cc_to_str(b4cc));
 		if (box) {
-			JS_SetPropertyStr(ctx, obj, "type", JS_NewString(ctx, szName));
-			JS_SetPropertyStr(ctx, obj, "Size", JS_NewInt32(ctx, (u32) box->size));
+			JS_SetPropertyStr(isodump_ctx, obj, "type", JS_NewString(isodump_ctx, szName));
+			JS_SetPropertyStr(isodump_ctx, obj, "Size", JS_NewInt32(isodump_ctx, (u32) box->size));
 			gf_strcat(szName, "Box");
 		} else {
 			//sample group description
 			gf_strcat(szName, "Entry");
 			par_type=0;
 		}
-		JS_SetPropertyStr(ctx, obj, "Name", JS_NewString(ctx, szName));
-		JS_SetPropertyStr(ctx, obj, "__unparsed", JS_NewInt32(ctx, 0));
+		JS_SetPropertyStr(isodump_ctx, obj, "Name", JS_NewString(isodump_ctx, szName));
+		JS_SetPropertyStr(isodump_ctx, obj, "__unparsed", JS_NewInt32(isodump_ctx, 0));
 
-		JSValue arg = JS_NewArrayBuffer(ctx, data, size, NULL, NULL, 0);
-		JSValue fun = JS_GetPropertyStr(ctx, global_obj, "__do_parse");
+		JSValue arg = JS_NewArrayBuffer(isodump_ctx, data, size, NULL, NULL, 0);
+		JSValue fun = JS_GetPropertyStr(isodump_ctx, global_obj, "__do_parse");
 
-		ret = JS_Call(ctx, fun, obj, 1, &arg);
+		ret = JS_Call(isodump_ctx, fun, obj, 1, &arg);
 		if (JS_IsException(ret)) {
 			e = GF_BAD_PARAM;
-			js_dump_error(ctx);
+			js_dump_error(isodump_ctx);
 		}
-		JS_FreeValue(ctx, ret);
+		JS_FreeValue(isodump_ctx, ret);
 
-		JS_FreeValue(ctx, global_obj);
+		JS_FreeValue(isodump_ctx, global_obj);
 
 		if (e==GF_OK) {
-			dump_element(ctx, trace, szName, obj, GF_TRUE, par_type, box, data, size);
+			dump_element(isodump_ctx, trace, szName, obj, GF_TRUE, par_type, box, data, size);
 		} else {
 			gf_fprintf(trace, "<!-- JS Error parsing box %s -->\n", szName);
 		}
-		JS_FreeValue(ctx, obj);
-		JS_FreeValue(ctx, arg);
-		JS_FreeValue(ctx, fun);
+		JS_FreeValue(isodump_ctx, obj);
+		JS_FreeValue(isodump_ctx, arg);
+		JS_FreeValue(isodump_ctx, fun);
 	}
 	return e;
 }
 
-static void gf_isom_dump_js_cleanup()
+void gf_isom_dump_js_cleanup()
 {
-	if (ctx) JS_FreeContext(ctx);
-	if (rt) JS_FreeRuntime(rt);
-	ctx=NULL;
-	rt=NULL;
+	if (isodump_ctx) JS_FreeContext(isodump_ctx);
+	if (isodump_rt) JS_FreeRuntime(isodump_rt);
+	isodump_ctx=NULL;
+	isodump_rt=NULL;
 }
 
 #endif

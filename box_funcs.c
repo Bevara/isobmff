@@ -233,8 +233,18 @@ GF_Err gf_isom_box_parse_ex(GF_Box **outBox, GF_BitStream *bs, u32 parent_type, 
 				compressed_size = (u32) (size - 8 - extra_bytes);
 				if (!compressed_size || gf_bs_read_data(bs, compb, compressed_size) != compressed_size)
 					e = GF_NON_COMPLIANT_BITSTREAM;
-				else
-					e = gf_gz_decompress_payload_ex(compb, compressed_size, &uncomp_data, &osize, GF_FALSE);
+				else {
+					/* QT cmov (do_uncompress==2) is zlib-framed (RFC 1950) per Apple dcom 'zlib';
+					   ISOM compressed boxes are raw DEFLATE (RFC 1951), with zlib fallback for legacy files */
+					GF_CompFraming cmode = (do_uncompress==2) ? GF_COMP_ZLIB : GF_COMP_RAW;
+					e = gf_gz_decompress_payload_ex(compb, compressed_size, &uncomp_data, &osize, cmode);
+					if (e && do_uncompress!=2) {
+						e = gf_gz_decompress_payload_ex(compb, compressed_size, &uncomp_data, &osize, GF_COMP_ZLIB);
+						if (!e) {
+							GF_LOG(GF_LOG_WARNING, GF_LOG_CONTAINER, ("[iso file] RFC 1950 zlib deflate detected instead of RFC 1951 for box type %s (0x%08X)\n", gf_4cc_to_str(otype), otype));
+						}
+					}
+				}
 				if (e) {
 					gf_free(compb);
 					GF_LOG(GF_LOG_ERROR, GF_LOG_CONTAINER, ("[iso file] Failed to uncompress payload for box type %s (0x%08X)\n", gf_4cc_to_str(otype), otype));
@@ -320,9 +330,14 @@ GF_Err gf_isom_box_parse_ex(GF_Box **outBox, GF_BitStream *bs, u32 parent_type, 
 		if (!newBox) ERR_EXIT(GF_OUT_OF_MEM);
 		((GF_TrackGroupTypeBox*)newBox)->group_type = type;
 	} else if (parent_type && (parent_type == GF_ISOM_BOX_TYPE_GRPL)) {
-		newBox = gf_isom_box_new(GF_ISOM_BOX_TYPE_GRPT);
+		if (type == GF_ISOM_SAMPLE_GROUP_PRSL) {
+			newBox = gf_isom_box_new(GF_ISOM_BOX_TYPE_PRSL);
+		}
+		else {
+			newBox = gf_isom_box_new(GF_ISOM_BOX_TYPE_GRPT);
+			((GF_EntityToGroupTypeBox*)newBox)->grouping_type = type;
+		}
 		if (!newBox) ERR_EXIT(GF_OUT_OF_MEM);
-		((GF_EntityToGroupTypeBox*)newBox)->grouping_type = type;
 	} else {
 		//OK, create the box based on the type
 		is_special = GF_FALSE;
@@ -655,6 +670,7 @@ ISOM_BOX_IMPL_DECL(url)
 ISOM_BOX_IMPL_DECL(urn)
 ISOM_BOX_IMPL_DECL(cprt)
 ISOM_BOX_IMPL_DECL(kind)
+ISOM_BOX_IMPL_DECL(ctlc)
 ISOM_BOX_IMPL_DECL(chpl)
 ISOM_BOX_IMPL_DECL(hdlr)
 ISOM_BOX_IMPL_DECL(iods)
@@ -970,6 +986,11 @@ ISOM_BOX_IMPL_DECL(a1op)
 
 ISOM_BOX_IMPL_DECL(grpl)
 
+ISOM_BOX_IMPL_DECL(prsl)
+ISOM_BOX_IMPL_DECL(ardi)
+ISOM_BOX_IMPL_DECL(labl)
+ISOM_BOX_IMPL_DECL(diap)
+
 ISOM_BOX_IMPL_DECL_CHILD(strk)
 ISOM_BOX_IMPL_DECL(stri)
 ISOM_BOX_IMPL_DECL(stsg)
@@ -1214,13 +1235,13 @@ static struct box_registry_entry {
 	FBOX_DEFINE_FLAGS( GF_ISOM_BOX_TYPE_URN, urn, "dref", 0, 1),
 	FBOX_DEFINE_FLAGS( GF_ISOM_BOX_TYPE_IMDT, url, "dref", 0, 0),
 	FBOX_DEFINE( GF_ISOM_BOX_TYPE_CPRT, cprt, "udta", 0),
-	FBOX_DEFINE( GF_ISOM_BOX_TYPE_KIND, kind, "udta", 0),
+	FBOX_DEFINE( GF_ISOM_BOX_TYPE_KIND, kind, "udta prsl", 0),
 	FBOX_DEFINE( GF_ISOM_BOX_TYPE_HDLR, hdlr, "mdia meta minf", 0),	//minf container is OK in QT ...
 	BOX_DEFINE_CHILD( GF_ISOM_BOX_TYPE_TRAK, trak, "moov"),
 	BOX_DEFINE_CHILD( GF_ISOM_BOX_TYPE_EXTK, trak, "moov"),
 	FBOX_DEFINE_FLAGS( GF_ISOM_BOX_TYPE_EXTL, extl, "extk", 0, 0x000001 | 0x000002 | 0x000004 | 0x000008),
 	BOX_DEFINE_CHILD( GF_ISOM_BOX_TYPE_EDTS, edts, "trak extk"),
-	BOX_DEFINE_CHILD( GF_ISOM_BOX_TYPE_UDTA, udta, "moov trak moof traf"),
+	BOX_DEFINE_CHILD( GF_ISOM_BOX_TYPE_UDTA, udta, "moov trak moof traf prsl"),
 	FBOX_DEFINE( GF_ISOM_BOX_TYPE_DREF, dref, "dinf", 0),
 	FBOX_DEFINE_CHILD( GF_ISOM_BOX_TYPE_STSD, stsd, "stbl", 0),
 	FBOX_DEFINE( GF_ISOM_BOX_TYPE_STTS, stts, "stbl", 0),
@@ -1243,7 +1264,7 @@ static struct box_registry_entry {
 	BOX_DEFINE_CHILD( GF_ISOM_BOX_TYPE_MFRA, mfra, "file"),
 	FBOX_DEFINE( GF_ISOM_BOX_TYPE_MFRO, mfro, "mfra", 0),
 	FBOX_DEFINE( GF_ISOM_BOX_TYPE_TFRA, tfra, "mfra", 1),
-	FBOX_DEFINE( GF_ISOM_BOX_TYPE_ELNG, elng, "mdia extk ipco", 0),
+	FBOX_DEFINE( GF_ISOM_BOX_TYPE_ELNG, elng, "mdia extk ipco prsl", 0),
 	FBOX_DEFINE( GF_ISOM_BOX_TYPE_PDIN, pdin, "file", 0),
 	FBOX_DEFINE( GF_ISOM_BOX_TYPE_SBGP, sbgp, "stbl traf", 1),
 	FBOX_DEFINE( GF_ISOM_BOX_TYPE_SGPD, sgpd, "stbl traf", 2),
@@ -1523,6 +1544,11 @@ static struct box_registry_entry {
 	FBOX_DEFINE_S( GF_ISOM_BOX_TYPE_IENC, ienc, "ipco", 0, "cenc"),
 	FBOX_DEFINE_S( GF_ISOM_BOX_TYPE_IAUX, iaux, "ipco", 0, "cenc"),
 
+	BOX_DEFINE_S( GF_ISOM_BOX_TYPE_PRSL, prsl, "grpl", "iso"),
+	BOX_DEFINE_S( GF_ISOM_BOX_TYPE_ARDI, ardi, "prsl", "iso"),
+	BOX_DEFINE_S( GF_ISOM_BOX_TYPE_LABL, labl, "prsl", "iso"),
+	BOX_DEFINE_S( GF_ISOM_BOX_TYPE_DIAP, diap, "udta", "dolby"),
+
 	//MIAF
 	BOX_DEFINE_S(GF_ISOM_BOX_TYPE_CLLI, clli, "video_sample_entry ipco encv resv", "p12"),
 	BOX_DEFINE_S(GF_ISOM_BOX_TYPE_MDCV, mdcv, "video_sample_entry ipco encv resv", "p12"),
@@ -1586,6 +1612,7 @@ static struct box_registry_entry {
 	//apple boxes
 	BOX_DEFINE_S_CHILD( GF_ISOM_BOX_TYPE_MP3, audio_sample_entry, "stsd", "apple"),
 	FBOX_DEFINE_S( GF_ISOM_BOX_TYPE_CHPL, chpl, "udta", 0, "apple"),
+	FBOX_DEFINE_FLAGS_S( GF_ISOM_BOX_TYPE_CTLC, ctlc, "udta", 0, GF_ISOM_CTLC_FLAG_ADVERTISEMENT | GF_ISOM_CTLC_FLAG_IMMERSIVE_AUDIO, "apple"),
 	BOX_DEFINE_S( GF_ISOM_BOX_TYPE_VOID, void, "", "apple"),
 	BOX_DEFINE_S(GF_QT_BOX_TYPE_WIDE, wide, "*", "apple"),
 	BOX_DEFINE_S( GF_ISOM_BOX_TYPE_ILST, ilst, "meta", "apple"),

@@ -211,7 +211,7 @@ default_sync:
 				if (mime_type && !strcmp(mime_type, "application/rvc-config+xml+gz") ) {
 					esd->decoderConfig->rvc_config = (GF_DefaultDescriptor *) gf_odf_desc_new(GF_ODF_DSI_TAG);
 #if !defined(GPAC_DISABLE_ZLIB)
-					gf_gz_decompress_payload_ex(rvc_cfg_data, rvc_cfg_size, &esd->decoderConfig->rvc_config->data, &esd->decoderConfig->rvc_config->dataLength, GF_TRUE);
+					gf_gz_decompress_payload_ex(rvc_cfg_data, rvc_cfg_size, &esd->decoderConfig->rvc_config->data, &esd->decoderConfig->rvc_config->dataLength, GF_COMP_GZ);
 					gf_free(rvc_cfg_data);
 #endif
 				} else if (rvc_cfg_data && rvc_cfg_size) {
@@ -1022,11 +1022,13 @@ GF_Err MergeTrack(GF_TrackBox *trak, GF_TrackFragmentBox *traf, GF_MovieFragment
 					stbl_group->sample_entries[stbl_group->entry_count - 1].sample_count += frag_group->sample_entries[0].sample_count;
 					if (frag_group->entry_count>1) {
 						stbl_group->sample_entries = gf_realloc(stbl_group->sample_entries, sizeof(GF_SampleGroupEntry) * (stbl_group->entry_count + frag_group->entry_count - 1));
+						if (!stbl_group->sample_entries) return GF_OUT_OF_MEM;
 						memcpy(&stbl_group->sample_entries[stbl_group->entry_count], &frag_group->sample_entries[1], sizeof(GF_SampleGroupEntry) * (frag_group->entry_count - 1));
 						stbl_group->entry_count += frag_group->entry_count - 1;
 					}
 				} else {
 					stbl_group->sample_entries = gf_realloc(stbl_group->sample_entries, sizeof(GF_SampleGroupEntry) * (stbl_group->entry_count + frag_group->entry_count));
+					if (!stbl_group->sample_entries) return GF_OUT_OF_MEM;
 					memcpy(&stbl_group->sample_entries[stbl_group->entry_count], &frag_group->sample_entries[0], sizeof(GF_SampleGroupEntry) * frag_group->entry_count);
 					stbl_group->entry_count += frag_group->entry_count;
 				}

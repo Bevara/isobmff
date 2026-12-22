@@ -2057,6 +2057,114 @@ GF_Err gf_isom_set_ambient_viewing_environment(GF_ISOFile *movie, u32 trackNumbe
 }
 
 GF_EXPORT
+GF_Err gf_isom_set_preselection_info(GF_ISOFile *file, u32 track, GF_List *cfg_list)
+{
+	GF_Err e = GF_OK;
+	GF_HandlerBox *hdlr;
+	GF_GroupListBox *grpl;
+	GF_PreselectionGroupBox *prsl;
+	GF_PreselectionConfig *cfg;
+
+	if (!cfg_list) return GF_BAD_PARAM;
+
+	e = gf_isom_can_access_movie(file, GF_ISOM_OPEN_WRITE);
+	if (e) return e;
+
+	if (!file->meta) {
+		file->meta = (GF_MetaBox*)gf_isom_box_new(GF_ISOM_BOX_TYPE_META);
+		if (!file->meta) return GF_OUT_OF_MEM;
+		gf_list_add(file->TopBoxes, file->meta);
+	}
+
+	hdlr = (GF_HandlerBox*) gf_isom_box_find_child(file->meta->child_boxes, GF_ISOM_BOX_TYPE_HDLR);
+	if (!hdlr) {
+		hdlr = (GF_HandlerBox*) gf_isom_box_new_parent(&file->meta->child_boxes, GF_ISOM_BOX_TYPE_HDLR);
+		if (!hdlr) return GF_OUT_OF_MEM;
+	}
+	hdlr->handlerType = GF_4CC( 'n', 'u', 'l', 'l' );
+
+	grpl = (GF_GroupListBox*) gf_isom_box_find_child(file->meta->child_boxes, GF_ISOM_BOX_TYPE_GRPL);
+	if (!grpl) {
+		grpl = (GF_GroupListBox*) gf_isom_box_new_parent(&file->meta->child_boxes, GF_ISOM_BOX_TYPE_GRPL);
+		if (!grpl) return GF_OUT_OF_MEM;
+	}
+	file->meta->groups_list = grpl;
+
+	for (u32 i = 0; i < gf_list_count(cfg_list); i++) {
+		cfg = (GF_PreselectionConfig*)gf_list_get(cfg_list, i);
+		if (!cfg) continue;
+
+		prsl = (GF_PreselectionGroupBox*) gf_isom_box_new_parent(&grpl->child_boxes, GF_ISOM_BOX_TYPE_PRSL);
+		if (!prsl) return GF_OUT_OF_MEM;
+
+		prsl->flags = cfg->flags;
+		prsl->group_id = cfg->group_id;
+
+		// use the new track number as entity ID
+		prsl->entity_id_count = 1;
+		prsl->entity_ids = gf_malloc(prsl->entity_id_count * sizeof(u32));
+		if (!prsl->entity_ids) return GF_OUT_OF_MEM;
+		prsl->entity_ids[0] = track;
+
+		if ((cfg->flags & GF_ISOM_PRESELECTION_TAG_PRESENT) && cfg->preselection_tag) {
+			prsl->preselection_tag = gf_strdup(cfg->preselection_tag);
+		}
+		if (cfg->flags & GF_ISOM_SELECTION_PRIORITY_PRESENT) {
+			prsl->selection_priority = cfg->selection_priority;
+		}
+		if ((cfg->flags & GF_ISOM_INTERLEAVING_TAG_PRESENT) && cfg->interleaving_tag) {
+			prsl->interleaving_tag = gf_strdup(cfg->interleaving_tag);
+		}
+
+		GF_AudioRenderingIndicationBox *ardi = (GF_AudioRenderingIndicationBox *) gf_isom_box_new_parent(&prsl->child_boxes, GF_ISOM_BOX_TYPE_ARDI);
+		if (!ardi) return GF_OUT_OF_MEM;
+		ardi->audio_rendering_indication = cfg->audio_rendering_indication;
+
+		if (cfg->extended_language) {
+			GF_ExtendedLanguageBox *elng = (GF_ExtendedLanguageBox *) gf_isom_box_new_parent(&prsl->child_boxes, GF_ISOM_BOX_TYPE_ELNG);
+			if (!elng) return GF_OUT_OF_MEM;
+			elng->extended_language = gf_strdup(cfg->extended_language);
+		}
+
+		if (cfg->dialog_gain_present) {
+			GF_UserDataBox *udta = (GF_UserDataBox *) gf_isom_box_new_parent(&prsl->child_boxes, GF_ISOM_BOX_TYPE_UDTA);
+			if (!udta) return GF_OUT_OF_MEM;
+
+			GF_DialogueProcessingBox *diap = (GF_DialogueProcessingBox *) gf_isom_box_new_parent(&udta->child_boxes, GF_ISOM_BOX_TYPE_DIAP);
+			if (!diap) return GF_OUT_OF_MEM;
+			diap->dialog_gain = cfg->dialog_gain;
+		}
+
+		if (cfg->labels) {
+			for (u32 j = 0; j < gf_list_count(cfg->labels); j++) {
+				GF_Label *label = (GF_Label*)gf_list_get(cfg->labels, j);
+				if (!label) continue;
+
+				GF_LabelBox *labl = (GF_LabelBox *) gf_isom_box_new_parent(&prsl->child_boxes, GF_ISOM_BOX_TYPE_LABL);
+				if (!labl) return GF_OUT_OF_MEM;
+				if (label->is_group_label) labl->flags |= GF_ISOM_IS_GROUP_LABEL;
+				labl->label_id = label->label_id;
+				labl->language = gf_strdup(label->language);
+				labl->label = gf_strdup(label->label);
+			}
+		}
+
+		if (cfg->kinds) {
+			for (u32 j = 0; j < gf_list_count(cfg->kinds); j++) {
+				GF_Kind *kind = (GF_Kind*)gf_list_get(cfg->kinds, j);
+				if (!kind) continue;
+
+				GF_KindBox *kind_box = (GF_KindBox *) gf_isom_box_new_parent(&prsl->child_boxes, GF_ISOM_BOX_TYPE_KIND);
+				if (!kind_box) return GF_OUT_OF_MEM;
+				kind_box->value = kind->value ? gf_strdup(kind->value) : NULL;
+				kind_box->schemeURI = gf_strdup(kind->schemeURI);
+			}
+		}
+	}
+	return GF_OK;
+}
+
+GF_EXPORT
 GF_Err gf_isom_set_dolby_vision_profile(GF_ISOFile* movie, u32 trackNumber, u32 StreamDescriptionIndex, GF_DOVIDecoderConfigurationRecord *dvcc)
 {
 	GF_Err e;
@@ -3407,6 +3515,87 @@ GF_Err gf_isom_remove_track_kind(GF_ISOFile *movie, u32 trackNumber, const char 
 }
 
 GF_EXPORT
+GF_Err gf_isom_set_track_loudness_content_type(GF_ISOFile *movie, u32 trackNumber, u8 content_type, u32 flags)
+{
+	GF_Err e;
+	GF_TrackBox *trak;
+	GF_UserDataMap *map;
+	GF_ContentTypeForLoudnessControlBox *ptr = NULL;
+	u32 i;
+
+	if (flags & ~(GF_ISOM_CTLC_FLAG_ADVERTISEMENT | GF_ISOM_CTLC_FLAG_IMMERSIVE_AUDIO))
+		return GF_BAD_PARAM;
+
+	e = gf_isom_can_access_movie(movie, GF_ISOM_OPEN_WRITE);
+	if (e) return e;
+	e = gf_isom_insert_moov(movie);
+	if (e) return e;
+
+	trak = gf_isom_get_track_box(movie, trackNumber);
+	if (!trak) return GF_BAD_PARAM;
+	if (!trak->udta) {
+		e = trak_on_child_box((GF_Box *)trak, gf_isom_box_new_parent(&trak->child_boxes, GF_ISOM_BOX_TYPE_UDTA), GF_FALSE);
+		if (e) return e;
+	}
+
+	map = udta_getEntry(trak->udta, GF_ISOM_BOX_TYPE_CTLC, NULL);
+	if (map) {
+		for (i=0; i<gf_list_count(map->boxes); i++) {
+			GF_Box *box = (GF_Box *)gf_list_get(map->boxes, i);
+			if (box->type != GF_ISOM_BOX_TYPE_CTLC) continue;
+			if (!ptr) {
+				ptr = (GF_ContentTypeForLoudnessControlBox *)box;
+			} else {
+				gf_isom_box_del_parent(&map->boxes, box);
+				i--;
+			}
+		}
+	}
+
+	if (!ptr) {
+		ptr = (GF_ContentTypeForLoudnessControlBox *)gf_isom_box_new(GF_ISOM_BOX_TYPE_CTLC);
+		if (!ptr) return GF_OUT_OF_MEM;
+		e = udta_on_child_box_ex((GF_Box *)trak->udta, (GF_Box *)ptr, GF_FALSE, GF_FALSE);
+		if (e) {
+			gf_isom_box_del((GF_Box *)ptr);
+			return e;
+		}
+	}
+	ptr->version = 0;
+	ptr->flags = flags;
+	ptr->content_type = content_type;
+	return GF_OK;
+}
+
+GF_EXPORT
+GF_Err gf_isom_remove_track_loudness_content_type(GF_ISOFile *movie, u32 trackNumber)
+{
+	GF_Err e;
+	GF_TrackBox *trak;
+	GF_UserDataMap *map;
+	u32 i;
+
+	e = gf_isom_can_access_movie(movie, GF_ISOM_OPEN_WRITE);
+	if (e) return e;
+	e = gf_isom_insert_moov(movie);
+	if (e) return e;
+
+	trak = gf_isom_get_track_box(movie, trackNumber);
+	if (!trak) return GF_BAD_PARAM;
+	if (!trak->udta) return GF_OK;
+
+	map = udta_getEntry(trak->udta, GF_ISOM_BOX_TYPE_CTLC, NULL);
+	if (!map) return GF_OK;
+	for (i=0; i<gf_list_count(map->boxes); i++) {
+		GF_Box *box = (GF_Box *)gf_list_get(map->boxes, i);
+		if (box->type != GF_ISOM_BOX_TYPE_CTLC) continue;
+		gf_isom_box_del_parent(&map->boxes, box);
+		i--;
+	}
+	return GF_OK;
+}
+
+GF_EXPORT
 GF_Err gf_isom_add_chapter(GF_ISOFile *movie, u32 trackNumber, u64 timestamp, char *name)
 {
 	GF_Err e;
@@ -4063,6 +4252,17 @@ GF_Err gf_isom_add_user_data_boxes(GF_ISOFile *movie, u32 trackNumber, u8 *data,
 		GF_Box *a;
 		e = gf_isom_box_parse(&a, bs);
 		if (e) break;
+		//watch out for mdat (we we add a full isobmff), we must load the data ...
+		if ((a->type == GF_ISOM_BOX_TYPE_MDAT) && !((GF_MediaDataBox *)a)->data && ((GF_MediaDataBox *)a)->dataSize) {
+			GF_MediaDataBox *mdat = (GF_MediaDataBox *) a;
+			mdat->data = (u8*)gf_malloc(sizeof(u8) * (size_t) mdat->dataSize);
+			if (!mdat->data) {
+				gf_isom_box_del(a);
+				e = GF_OUT_OF_MEM;
+				break;
+			}
+			memcpy(mdat->data, data + (u32) mdat->bsOffset, (size_t) mdat->dataSize);
+		}
 		e = udta_on_child_box_ex((GF_Box *)udta, a, GF_FALSE, GF_FALSE);
 		if (e) break;
 	}
@@ -7578,7 +7778,11 @@ GF_Err gf_isom_add_sample_group_info_internal(GF_ISOFile *movie, u32 track, u32 
 
 	if (sampleGroupDescriptionIndex) *sampleGroupDescriptionIndex = 0;
 
-	if (movie->FragmentsFlags & GF_ISOM_FRAG_WRITE_READY) {
+	//oinf and linf describe the track, not a sample - keep them in the sample
+	//table instead of duplicating into each traf
+	Bool force_stbl = (grouping_type==GF_ISOM_SAMPLE_GROUP_OINF) || (grouping_type==GF_ISOM_SAMPLE_GROUP_LINF);
+
+	if (!force_stbl && (movie->FragmentsFlags & GF_ISOM_FRAG_WRITE_READY)) {
 		trak = gf_isom_get_track_box(movie, track);
 		if (!trak) return GF_BAD_PARAM;
 		trafID = trak->Header->trackID;
@@ -8853,6 +9057,324 @@ GF_Err gf_isom_update_sample_description_from_template(GF_ISOFile *file, u32 tra
 }
 
 
+typedef struct
+{
+	GF_Box *parent, *box;
+} ISOMBoxPatchMatch;
+
+static GF_Err isom_box_patch_add_match(GF_List *matches, GF_Box *parent, GF_Box *box)
+{
+	u32 i;
+	ISOMBoxPatchMatch *match;
+	GF_Err e;
+	//several '*' can reach the same box through different paths!
+	for (i=0; i<gf_list_count(matches); i++) {
+		match = gf_list_get(matches, i);
+		if (match->box == box) return GF_OK;
+	}
+	GF_SAFEALLOC(match, ISOMBoxPatchMatch);
+	if (!match) return GF_OUT_OF_MEM;
+	match->parent = parent;
+	match->box = box;
+	e = gf_list_add(matches, match);
+	if (e) gf_free(match);
+	return e;
+}
+
+static GF_Err isom_box_patch_find_matches(GF_List *boxes, GF_Box *parent, GF_Box *only_box, const char *path, GF_List *matches)
+{
+	u32 i, len = (path[0]=='*') ? 1 : 4;
+	u32 type = (len==4) ? GF_4CC(path[0], path[1], path[2], path[3]) : 0;
+	const char *next = (path[len]=='.') ? path+len+1 : NULL;
+	GF_Err e;
+	if (len==1) {
+		//visit children first as a removal may match both a parent and child
+		for (i=0; i<gf_list_count(boxes); i++) {
+			GF_Box *box = gf_list_get(boxes, i);
+			if (only_box && (box != only_box))
+				continue;
+			e = isom_box_patch_find_matches(box->child_boxes, box, NULL, path, matches);
+			if (e) return e;
+		}
+		//'*' can also match zero levels
+		if (next)
+			return isom_box_patch_find_matches(boxes, parent, only_box, next, matches);
+	}
+	for (i=0; i<gf_list_count(boxes); i++) {
+		GF_Box *box = gf_list_get(boxes, i);
+		if (only_box && (box != only_box)) continue;
+		if (type && (box->type != type)) {
+			if (box->type==GF_ISOM_BOX_TYPE_UNKNOWN) {
+				if (((GF_UnknownBox *) box)->original_4cc != type)
+					continue;
+			} else if (box->type==GF_ISOM_BOX_TYPE_UUID) {
+				if (((GF_UUIDBox *) box)->internal_4cc != type)
+					continue;
+			} else {
+				continue;
+			}
+		}
+		if (next) {
+			e = isom_box_patch_find_matches(box->child_boxes, box, NULL, next, matches);
+		} else {
+			e = isom_box_patch_add_match(matches, parent, box);
+		}
+		if (e) return e;
+	}
+	return GF_OK;
+}
+
+static GF_Err isom_box_patch_check_wildcard_path(const char *path)
+{
+	while (path[0]) {
+		u32 len = (path[0]=='*') ? 1 : 4;
+		if (strlen(path)<len)
+			return GF_BAD_PARAM;
+		if ((len==4) && memchr(path, '*', len))
+			return GF_BAD_PARAM;
+
+		path += len;
+		if (!path[0])
+			return GF_OK;
+		if ((path[0]=='+') || (path[0]=='-'))
+			return path[1] ? GF_BAD_PARAM : GF_OK;
+		if (path[0]!='.')
+			return GF_BAD_PARAM;
+
+		path++;
+		if (!path[0])
+			return GF_BAD_PARAM;
+	}
+	return GF_BAD_PARAM;
+}
+
+static GF_Box *isom_box_patch_find_iprp(GF_List *boxes, GF_Box *ipco)
+{
+	u32 i;
+	for (i=0; i<gf_list_count(boxes); i++) {
+		GF_Box *box = gf_list_get(boxes, i);
+		GF_Box *found;
+		if ((box->type==GF_ISOM_BOX_TYPE_IPRP) && (gf_list_find(box->child_boxes, ipco)>=0)) return box;
+		found = isom_box_patch_find_iprp(box->child_boxes, ipco);
+		if (found) return found;
+	}
+	return NULL;
+}
+
+static void isom_box_patch_remove_property_refs(GF_ISOFile *file, GF_Box *ipco, GF_Box *property)
+{
+	u32 i, j, index = 1 + gf_list_find(ipco->child_boxes, property);
+	GF_Box *iprp = isom_box_patch_find_iprp(file->TopBoxes, ipco);
+#ifndef GPAC_DISABLE_ISOM_FRAGMENTS
+	if (!iprp && file->moof) iprp = isom_box_patch_find_iprp(file->moof->child_boxes, ipco);
+#endif
+	if (!iprp || !index) return;
+	for (i=0; i<gf_list_count(iprp->child_boxes); i++) {
+		GF_ItemPropertyAssociationBox *ipma = gf_list_get(iprp->child_boxes, i);
+		if (ipma->type!=GF_ISOM_BOX_TYPE_IPMA) continue;
+		for (j=0; j<gf_list_count(ipma->entries); j++) {
+			u32 k = 0;
+			GF_ItemPropertyAssociationEntry *entry = gf_list_get(ipma->entries, j);
+			while (k<entry->nb_associations) {
+				if (entry->associations[k].index==index) {
+					entry->nb_associations--;
+					memmove(&entry->associations[k], &entry->associations[k+1],
+						(entry->nb_associations-k) * sizeof(GF_ItemPropertyAssociationSlot));
+					continue;
+				}
+				if (entry->associations[k].index>index) entry->associations[k].index--;
+				k++;
+			}
+		}
+	}
+}
+
+static GF_Err isom_apply_box_edit(GF_ISOFile *file, GF_Box *parent_box, GF_Box *box, const char *box_path, u8 *box_data, u32 box_data_size, u32 item_id, Bool essential_prop)
+{
+	GF_Err e = GF_OK;
+	u32 parent_list_box_type, path_len = (u32) strlen(box_path);
+	GF_List **parent_list;
+	GF_BitStream *bs;
+	s32 insert_pos = -1;
+	if (parent_box && !parent_box->child_boxes)
+		parent_box->child_boxes = gf_list_new();
+
+	parent_list = parent_box ? &parent_box->child_boxes : &file->TopBoxes;
+	parent_list_box_type = parent_box ? parent_box->type : 0;
+
+	// '+' is append after, '-' is insert before
+	if (path_len && ((box_path[0]=='-') || (box_path[0]=='+')) ) {
+		s32 idx = gf_list_find(*parent_list, box);
+		if (idx<0) {
+			GF_LOG(GF_LOG_ERROR, GF_LOG_CONTAINER, ("[ISOBMFF] Invalid index for path %s\n", box_path));
+			e = GF_NON_COMPLIANT_BITSTREAM;
+			goto err_exit;
+		}
+		if (box_path[0]=='+')
+			insert_pos = idx+1;
+		else
+			insert_pos = idx;
+	}
+	else if (path_len) {
+		GF_LOG(GF_LOG_ERROR, GF_LOG_CONTAINER, ("[ISOBMFF] Invalid path %s, expecting either '-', '+' or '.' as separators\n", box_path));
+		e = GF_NON_COMPLIANT_BITSTREAM;
+		goto err_exit;
+	}
+
+	if (!box_data) {
+		//ipma indices are one-based positions in ipco, shared by all items
+		if (parent_box && (parent_box->type==GF_ISOM_BOX_TYPE_IPCO))
+			isom_box_patch_remove_property_refs(file, parent_box, box);
+		if (insert_pos>=0) {
+			GF_LOG(GF_LOG_WARNING, GF_LOG_CONTAINER, ("[ISOBMFF] Invalid path %s for box removal, ignoring position\n", box_path));
+		}
+		switch (box->type) {
+		case GF_ISOM_BOX_TYPE_MOOV:
+			if ((GF_Box *) file->moov == box) file->moov = NULL;
+			break;
+		case GF_ISOM_BOX_TYPE_MDAT:
+			if ((GF_Box *) file->mdat == box) file->mdat = NULL;
+			break;
+		case GF_ISOM_BOX_TYPE_PDIN:
+			if ((GF_Box *) file->pdin == box) file->pdin = NULL;
+			break;
+		case GF_ISOM_BOX_TYPE_FTYP:
+			if ((GF_Box *) file->brand == box) file->brand = NULL;
+			break;
+		case GF_ISOM_BOX_TYPE_META:
+			if ((GF_Box *) file->meta == box) file->meta = NULL;
+			break;
+		}
+		if (parent_box) {
+			gf_isom_box_remove_from_parent(parent_box, box);
+		}
+		gf_isom_box_del_parent(parent_list, box);
+	} else {
+		u32 size;
+
+		//target box may not have any child yet
+		if ((insert_pos<0) && !box->child_boxes) box->child_boxes = gf_list_new();
+
+		bs = gf_bs_new(box_data, box_data_size, GF_BITSTREAM_READ);
+		size = gf_bs_read_u32(bs);
+		if (size != box_data_size) {
+			GF_UnknownBox *new_box = (GF_UnknownBox *) gf_isom_box_new(GF_ISOM_BOX_TYPE_UNKNOWN);
+			new_box->original_4cc = size;
+			new_box->dataSize = (u32) gf_bs_available(bs);
+			new_box->data = gf_malloc(sizeof(u8)*new_box->dataSize);
+			gf_bs_read_data(bs, new_box->data, new_box->dataSize);
+			if (insert_pos<0) {
+				gf_list_add(box->child_boxes, new_box);
+				insert_pos = gf_list_find(box->child_boxes, new_box);
+			} else {
+				gf_list_insert(*parent_list, new_box, insert_pos);
+			}
+
+			if (parent_box && (parent_box->type==GF_ISOM_BOX_TYPE_IPRP)) {
+				GF_ItemPropertyAssociationBox *ipma = (GF_ItemPropertyAssociationBox *) gf_isom_box_find_child(parent_box->child_boxes, GF_ISOM_BOX_TYPE_IPMA);
+				if (!item_id) {
+					GF_LOG(GF_LOG_WARNING, GF_LOG_CONTAINER, ("[ISOBMFF] Inserting box in ipco without itemID, no association added\n"));
+				} else if (ipma) {
+					u32 nb_asso, k, entry_pos;
+					GF_ItemPropertyAssociationEntry *entry = NULL;
+					nb_asso = gf_list_count(ipma->entries);
+					entry_pos = 0;
+					for (k=0; k<nb_asso;k++) {
+						entry = gf_list_get(ipma->entries, k);
+						if (entry->item_id==item_id) break;
+						// item ids must appear in increasing order
+						if (item_id>entry->item_id) ++entry_pos;
+						entry = NULL;
+					}
+					if (!entry) {
+						GF_SAFEALLOC(entry, GF_ItemPropertyAssociationEntry);
+						if (!entry) {
+							gf_bs_del(bs);
+							return GF_OUT_OF_MEM;
+						}
+						gf_list_insert(ipma->entries, entry, entry_pos);
+						entry->item_id = item_id;
+					}
+					entry->associations = gf_realloc(entry->associations, sizeof(GF_ItemPropertyAssociationSlot) * (entry->nb_associations+1));
+					entry->associations[entry->nb_associations].essential = essential_prop;
+					entry->associations[entry->nb_associations].index = 1+insert_pos;
+					entry->nb_associations++;
+				}
+			}
+		} else {
+			u32 box_idx = 0;
+
+			gf_bs_seek(bs, 0);
+			while (gf_bs_available(bs)) {
+				GF_Box *new_box;
+				e = gf_isom_box_parse_ex(&new_box, bs, (insert_pos<0) ? box->type : parent_list_box_type, parent_box ? GF_FALSE : GF_TRUE, 0);
+				if (e) {
+					GF_LOG(GF_LOG_ERROR, GF_LOG_CONTAINER, ("[ISOBMFF] failed to parse box\n"));
+					gf_bs_del(bs);
+					goto err_exit;
+				}
+				if (insert_pos<0) {
+					gf_list_add(box->child_boxes, new_box);
+				} else {
+					gf_list_insert(*parent_list, new_box, insert_pos+box_idx);
+					box_idx++;
+				}
+			}
+		}
+		gf_bs_del(bs);
+
+	}
+err_exit:
+	return e;
+}
+
+static GF_Err isom_apply_wildcard_box_patch(GF_ISOFile *file, u32 trackID, const char *path, u8 *box_data, u32 box_data_size, u32 item_id, Bool essential_prop)
+{
+	GF_Box *parent = NULL, *only_box = NULL;
+	GF_List *boxes = file->TopBoxes, *matches;
+	const char *position = path + strlen(path) - 1;
+	GF_Err e = isom_box_patch_check_wildcard_path(path);
+	if (e)
+		return e;
+
+	if ((position[0]!='+') && (position[0]!='-'))
+		position = "";
+
+	//trak/traf may omit their moov/moof parent
+	//without a track ID, a wildcard path visits every matching track
+	if (!strncmp(path, "trak", 4)) {
+		parent = (GF_Box *) file->moov;
+		boxes = parent ? parent->child_boxes : NULL;
+		if (trackID) {
+			only_box = (GF_Box *) gf_isom_get_track_box(file, gf_isom_get_track_by_id(file, trackID));
+			if (!only_box)
+				return GF_BAD_PARAM;
+		}
+	}
+#ifndef GPAC_DISABLE_ISOM_FRAGMENTS
+	else if (!strncmp(path, "traf", 4)) {
+		parent = (GF_Box *) file->moof;
+		boxes = parent ? parent->child_boxes : NULL;
+		if (trackID) {
+			only_box = (GF_Box *) gf_isom_get_traf(file, trackID);
+			if (!only_box)
+				return GF_BAD_PARAM;
+		}
+	}
+#endif
+	matches = gf_list_new();
+	if (!matches) return GF_OUT_OF_MEM;
+	/* Resolve before editing so inserted boxes cannot become new matches. */
+	e = isom_box_patch_find_matches(boxes, parent, only_box, path, matches);
+	while (gf_list_count(matches)) {
+		ISOMBoxPatchMatch *match = gf_list_pop_front(matches);
+		if (!e) e = isom_apply_box_edit(file, match->parent, match->box, position, box_data, box_data_size, item_id, essential_prop);
+		gf_free(match);
+	}
+	gf_list_del(matches);
+	return e;
+}
+
 #include <gpac/xml.h>
 GF_EXPORT
 GF_Err gf_isom_apply_box_patch(GF_ISOFile *file, GF_ISOTrackID globalTrackID, const char *box_patch_filename, Bool for_fragments)
@@ -8869,6 +9391,7 @@ GF_Err gf_isom_apply_box_patch(GF_ISOFile *file, GF_ISOTrackID globalTrackID, co
 #endif
 	dom = gf_xml_dom_new();
 	if (strstr(box_patch_filename, "<?xml")) {
+		//only UTF8 allowed
 		e = gf_xml_dom_parse_string(dom, (char *) box_patch_filename);
 	} else {
 		e = gf_xml_dom_parse(dom, box_patch_filename, NULL, NULL);
@@ -8944,13 +9467,17 @@ GF_Err gf_isom_apply_box_patch(GF_ISOFile *file, GF_ISOTrackID globalTrackID, co
 			goto err_exit;
 		}
 
+		if (strchr(box_path, '*')) {
+			e = isom_apply_wildcard_box_patch(file, trackID, box_path, box_data, box_data_size, item_id, essential_prop);
+			if (e) goto err_exit;
+			gf_free(box_data);
+			box_data = NULL;
+			continue;
+		}
+
 		while (box_path && (path_len>=4)) {
-			u32 parent_list_box_type;
-			GF_List **parent_list;
 			u32 box_type = GF_4CC(box_path[0],box_path[1],box_path[2],box_path[3]);
 			GF_Box *box=NULL;
-			GF_BitStream *bs;
-			s32 insert_pos = -1;
 			box_path+=4;
 			path_len-=4;
 
@@ -8997,121 +9524,9 @@ GF_Err gf_isom_apply_box_patch(GF_ISOFile *file, GF_ISOTrackID globalTrackID, co
 				continue;
 			}
 
-			if (parent_box && !parent_box->child_boxes) parent_box->child_boxes = gf_list_new();
-			parent_list = parent_box ? &parent_box->child_boxes : &file->TopBoxes;
-			parent_list_box_type = parent_box ? parent_box->type : 0;
+			e = isom_apply_box_edit(file, parent_box, box, box_path, box_data, box_data_size, item_id, essential_prop);
+			if (e) goto err_exit;
 
-			// '+' is append after, '-' is insert before
-			if (path_len && ((box_path[0]=='-') || (box_path[0]=='+')) ) {
-				s32 idx = gf_list_find(*parent_list, box);
-				if (idx<0) {
-					GF_LOG(GF_LOG_ERROR, GF_LOG_CONTAINER, ("[ISOBMFF] Invalid index for path %s\n", box_path));
-					e = GF_NON_COMPLIANT_BITSTREAM;
-					goto err_exit;
-				}
-				if (box_path[0]=='+') insert_pos = idx+1;
-				else insert_pos = idx;
-			}
-			else if (path_len) {
-				GF_LOG(GF_LOG_ERROR, GF_LOG_CONTAINER, ("[ISOBMFF] Invalid path %s, expecting either '-', '+' or '.' as separators\n", box_path));
-				e = GF_NON_COMPLIANT_BITSTREAM;
-				goto err_exit;
-			}
-
-			if (!box_data) {
-				if (insert_pos>=0) {
-					GF_LOG(GF_LOG_WARNING, GF_LOG_CONTAINER, ("[ISOBMFF] Invalid path %s for box removal, ignoring position\n", box_path));
-				}
-				switch (box->type) {
-				case GF_ISOM_BOX_TYPE_MOOV:
-					file->moov = NULL;
-					break;
-				case GF_ISOM_BOX_TYPE_MDAT:
-					file->mdat = NULL;
-					break;
-				case GF_ISOM_BOX_TYPE_PDIN:
-					file->pdin = NULL;
-					break;
-				case GF_ISOM_BOX_TYPE_FTYP:
-					file->brand = NULL;
-					break;
-				case GF_ISOM_BOX_TYPE_META:
-					if ((GF_Box *) file->meta == box) file->meta = NULL;
-					break;
-				}
-				if (parent_box) {
-					gf_isom_box_remove_from_parent(parent_box, box);
-				}
-				gf_isom_box_del_parent(parent_list, box);
-			} else {
-				u32 size;
-
-				bs = gf_bs_new(box_data, box_data_size, GF_BITSTREAM_READ);
-				size = gf_bs_read_u32(bs);
-				if (size != box_data_size) {
-					GF_UnknownBox *new_box = (GF_UnknownBox *) gf_isom_box_new(GF_ISOM_BOX_TYPE_UNKNOWN);
-					new_box->original_4cc = size;
-					new_box->dataSize = (u32) gf_bs_available(bs);
-					new_box->data = gf_malloc(sizeof(u8)*new_box->dataSize);
-					gf_bs_read_data(bs, new_box->data, new_box->dataSize);
-					if (insert_pos<0) {
-						gf_list_add(box->child_boxes, new_box);
-						insert_pos = gf_list_find(box->child_boxes, new_box);
-					} else {
-						gf_list_insert(*parent_list, new_box, insert_pos);
-					}
-
-					if (parent_box && (parent_box->type==GF_ISOM_BOX_TYPE_IPRP)) {
-						GF_ItemPropertyAssociationBox *ipma = (GF_ItemPropertyAssociationBox *) gf_isom_box_find_child(parent_box->child_boxes, GF_ISOM_BOX_TYPE_IPMA);
-						if (!item_id) {
-							GF_LOG(GF_LOG_WARNING, GF_LOG_CONTAINER, ("[ISOBMFF] Inserting box in ipco without itemID, no association added\n"));
-						} else if (ipma) {
-							u32 nb_asso, k, insert_pos;
-							GF_ItemPropertyAssociationEntry *entry = NULL;
-							nb_asso = gf_list_count(ipma->entries);
-							insert_pos = 0;
-							for (k=0; k<nb_asso;k++) {
-								entry = gf_list_get(ipma->entries, k);
-								if (entry->item_id==item_id) break;
-								// item ids must appear in increasing order
-								if (item_id>entry->item_id) ++insert_pos;
-								entry = NULL;
-							}
-							if (!entry) {
-								GF_SAFEALLOC(entry, GF_ItemPropertyAssociationEntry);
-								if (!entry) return GF_OUT_OF_MEM;
-								gf_list_insert(ipma->entries, entry, insert_pos);
-								entry->item_id = item_id;
-							}
-							entry->associations = gf_realloc(entry->associations, sizeof(GF_ItemPropertyAssociationSlot) * (entry->nb_associations+1));
-							entry->associations[entry->nb_associations].essential = essential_prop;
-							entry->associations[entry->nb_associations].index = 1+insert_pos;
-							entry->nb_associations++;
-						}
-					}
-				} else {
-					u32 box_idx = 0;
-
-					gf_bs_seek(bs, 0);
-					while (gf_bs_available(bs)) {
-						GF_Box *new_box;
-						e = gf_isom_box_parse_ex(&new_box, bs, (insert_pos<0) ? box->type : parent_list_box_type, parent_box ? GF_FALSE : GF_TRUE, 0);
-						if (e) {
-							GF_LOG(GF_LOG_ERROR, GF_LOG_CONTAINER, ("[ISOBMFF] failed to parse box\n", box_path));
-							gf_bs_del(bs);
-							goto err_exit;
-						}
-						if (insert_pos<0) {
-							gf_list_add(box->child_boxes, new_box);
-						} else {
-							gf_list_insert(*parent_list, new_box, insert_pos+box_idx);
-							box_idx++;
-						}
-					}
-				}
-				gf_bs_del(bs);
-
-			}
 			gf_free(box_data);
 			box_data = NULL;
 			box_path = NULL;

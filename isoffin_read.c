@@ -24,6 +24,7 @@
  */
 
 #include "isoffin.h"
+#include "omaf.h"
 
 #if !defined(GPAC_DISABLE_ISOM) && !defined(GPAC_DISABLE_MP4DMX)
 
@@ -819,6 +820,8 @@ ISOMChannel *isor_create_channel(ISOMReader *read, GF_FilterPid *pid, u32 track,
 				ch->nalu_extract_mode = GF_ISOM_NALU_EXTRACT_INSPECT | GF_ISOM_NALU_EXTRACT_TILE_ONLY;
 				break;
 			case MP4DMX_SPLIT:
+				//Bevara: without its extractors this track is empty, see omaf.c
+				if (track && isor_is_tile_extractor(read->mov, track)) break;
 				ch->nalu_extract_mode = GF_ISOM_NALU_EXTRACT_LAYER_ONLY | GF_ISOM_NALU_EXTRACT_TILE_ONLY;
 				break;
 			default:

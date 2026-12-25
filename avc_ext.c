@@ -837,6 +837,17 @@ GF_Err gf_isom_nalu_sample_rewrite(GF_MediaBox *mdia, GF_ISOSample *sample, u32 
 					sample->IsRAP = hevc_sap_type_from_nal_type(mdia, sampleNumber, sample, nal_type);
 					if (sei_suffix_bs) gf_bs_del(sei_suffix_bs);
 					mdia->in_nalu_rewrite = GF_FALSE;
+					//start again from the sample as it was: its buffer has been written to, and maybe moved (Bevara)
+					u32 in_size = sample->dataLength;
+					gf_bs_get_content_no_truncate(mdia->nalu_out_bs, &sample->data, &sample->dataLength, &sample->alloc_size);
+					if (sample->alloc_size < in_size) {
+						u8 *in_data = gf_realloc(sample->data, in_size);
+						if (!in_data) return GF_OUT_OF_MEM;
+						sample->data = in_data;
+						sample->alloc_size = in_size;
+					}
+					memcpy(sample->data, mdia->in_sample_buffer, in_size);
+					sample->dataLength = in_size;
 					return gf_isom_nalu_sample_rewrite(mdia, sample, sampleNumber, entry);
 				}
 			default:
@@ -919,10 +930,9 @@ exit:
 		gf_bs_del(sei_suffix_bs);
 
 	if (e && mdia->in_nalu_rewrite) {
-		// avoid double free later
-		u8 *output;
-		u32 outSize, allocSize;
-		gf_bs_get_content_no_truncate(mdia->nalu_out_bs, &output, &outSize, &allocSize);
+		//the output is written in the buffer of the sample, which may have been moved: give it back,
+		//or the sample is freed twice (Bevara)
+		gf_bs_get_content_no_truncate(mdia->nalu_out_bs, &sample->data, &sample->dataLength, &sample->alloc_size);
 	}
 
 	mdia->in_nalu_rewrite = GF_FALSE;

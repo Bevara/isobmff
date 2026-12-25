@@ -19,6 +19,12 @@
  *     region  x, y, width, height in the projected picture, the same in the packed
  *             picture, transform type, 1 if the region has guard bands
  *
+ * It also tells which tracks to play in the viewport-dependent profiles. There, the
+ * sphere is cut into tiles, at several sizes, a track each; other tracks, of type
+ * 'hvc2', have only extractors: each builds one picture from the large tiles of one
+ * side of the sphere and the small tiles of the rest. They are alternatives, so one
+ * is played, the one that is sharpest straight ahead.
+ *
  * Of a stereoscopic picture, only the left view is described: the regions are those
  * of the left view, in the coordinates of a monoscopic projected picture.
  */
@@ -150,6 +156,93 @@ static u32 *whole_picture(GF_ISOFile *mov, u32 track, u32 stsd_idx, u32 stereo, 
 	return vals;
 }
 
+static GF_SampleEntryBox *sample_entry(GF_TrackBox *trak, u32 stsd_idx)
+{
+	if (!trak || !trak->Media || !trak->Media->information || !trak->Media->information->sampleTable
+	        || !trak->Media->information->sampleTable->SampleDescription) return NULL;
+	return gf_list_get(trak->Media->information->sampleTable->SampleDescription->child_boxes, stsd_idx-1);
+}
+
+Bool isor_is_tile_extractor(GF_ISOFile *mov, u32 track)
+{
+	GF_ProtectionSchemeInfoBox *rinf;
+	u32 i, type;
+	s32 nb_refs = gf_isom_get_reference_count(mov, track, GF_ISOM_REF_SCAL);
+	GF_SampleEntryBox *ent = (nb_refs > 0) ? sample_entry(gf_isom_get_track_box(mov, track), 1) : NULL;
+	if (!ent) return GF_FALSE;
+
+	type = ent->type;
+	rinf = (GF_ProtectionSchemeInfoBox *) gf_isom_box_find_child(ent->child_boxes, GF_ISOM_BOX_TYPE_RINF);
+	if (rinf && rinf->original_format) type = rinf->original_format->data_format;
+	if ((type != GF_ISOM_BOX_TYPE_HVC2) && (type != GF_ISOM_BOX_TYPE_HEV2)) return GF_FALSE;
+	if (gf_isom_get_hevc_lhvc_type(mov, track, 1) != GF_ISOM_HEVCTYPE_HEVC_ONLY) return GF_FALSE;
+
+	//nothing to build a picture from if the tiles are in other files
+	for (i = 0; i < (u32) nb_refs; i++) {
+		u32 ref = 0;
+		if (gf_isom_get_reference(mov, track, GF_ISOM_REF_SCAL, i+1, &ref) || !ref) return GF_FALSE;
+	}
+	return GF_TRUE;
+}
+
+/* Coded samples per sample of the projected picture, straight ahead: the middle of an
+ * equirectangular picture or of the front face of a cube. 0 if unknown. */
+static Double sharpness_ahead(GF_ISOFile *mov, u32 track)
+{
+	GF_SampleEntryBox *ent = sample_entry(gf_isom_get_track_box(mov, track), 1);
+	GF_ProtectionSchemeInfoBox *rinf;
+	GF_UnknownBox *povd, *prfr, *rwpk;
+	Double res = 0;
+	u32 i, x, y, nb_vals = 0, *vals;
+
+	rinf = ent ? (GF_ProtectionSchemeInfoBox *) gf_isom_box_find_child(ent->child_boxes, GF_ISOM_BOX_TYPE_RINF) : NULL;
+	povd = (rinf && rinf->info) ? find_unknown(rinf->info->child_boxes, GF_4CC('p','o','v','d')) : NULL;
+	if (!povd) return 0;
+	prfr = find_unknown(povd->child_boxes, GF_4CC('p','r','f','r'));
+	rwpk = find_unknown(povd->child_boxes, GF_4CC('r','w','p','k'));
+	if (!prfr || (prfr->dataSize < 5) || !rwpk) return 0;
+	vals = read_rwpk(rwpk->data, rwpk->dataSize, stereo_arrangement(rinf->info->child_boxes), &nb_vals);
+	if (!vals) return 0;
+	x = vals[2] / 2;
+	y = (prfr->data[4] & 0x1F) ? vals[3] / 4 : vals[3] / 2;
+	for (i = OMAF_HDR; i < nb_vals; i += OMAF_REG) {
+		u32 *r = &vals[i];
+		if ((x < r[0]) || (x - r[0] >= r[2]) || (y < r[1]) || (y - r[1] >= r[3])) continue;
+		res = (Double) r[6] * r[7] / r[2] / r[3];
+		break;
+	}
+	gf_free(vals);
+	return res;
+}
+
+Bool isor_play_with_tiles(GF_ISOFile *mov, u32 track)
+{
+	u32 i, count = gf_isom_get_track_count(mov);
+	GF_ISOTrackID id = gf_isom_get_track_id(mov, track);
+	GF_TrackBox *trak = gf_isom_get_track_box(mov, track);
+	Double best;
+
+	if (!isor_is_tile_extractor(mov, track)) {
+		for (i = 1; i <= count; i++) {
+			if (gf_isom_has_track_reference(mov, i, GF_ISOM_REF_SCAL, id) && isor_is_tile_extractor(mov, i))
+				return GF_FALSE;
+		}
+		return GF_TRUE;
+	}
+	if (!trak->Header || !trak->Header->alternate_group) return GF_TRUE;
+
+	best = sharpness_ahead(mov, track);
+	for (i = 1; i <= count; i++) {
+		Double other;
+		GF_TrackBox *alt = gf_isom_get_track_box(mov, i);
+		if ((i == track) || !alt || !alt->Header || (alt->Header->alternate_group != trak->Header->alternate_group)) continue;
+		if (!gf_isom_is_track_enabled(mov, i) || !isor_is_tile_extractor(mov, i)) continue;
+		other = sharpness_ahead(mov, i);
+		if ((other > best) || ((other == best) && (i < track))) return GF_FALSE;
+	}
+	return GF_TRUE;
+}
+
 Bool isor_declare_omaf(GF_ISOFile *mov, u32 track, u32 stsd_idx, GF_FilterPid *pid)
 {
 	GF_ProtectionSchemeInfoBox *rinf;
@@ -158,12 +251,9 @@ Bool isor_declare_omaf(GF_ISOFile *mov, u32 track, u32 stsd_idx, GF_FilterPid *p
 	GF_PropertyValue p;
 	u32 i, nb_vals = 0, stereo = OMAF_MONO, projection;
 	u32 *vals = NULL;
-	GF_TrackBox *trak = gf_isom_get_track_box(mov, track);
 
 	gf_filter_pid_set_property_str(pid, OMAF_REGIONS, NULL);
-	if (!trak || !trak->Media || !trak->Media->information || !trak->Media->information->sampleTable
-	        || !trak->Media->information->sampleTable->SampleDescription) return GF_FALSE;
-	ent = gf_list_get(trak->Media->information->sampleTable->SampleDescription->child_boxes, stsd_idx-1);
+	ent = sample_entry(gf_isom_get_track_box(mov, track), stsd_idx);
 	if (!ent) return GF_FALSE;
 
 	//the projection and the stereo arrangement share the scheme information

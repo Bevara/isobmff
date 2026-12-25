@@ -2245,6 +2245,11 @@ GF_Err isor_declare_objects(ISOMReader *read)
 		if ((read->smode==MP4DMX_SINGLE) && (gf_isom_get_media_type(read->mov, i+1) == GF_ISOM_MEDIA_VISUAL) && !highest_stream)
 			continue;
 
+		//Bevara: OMAF files whose tiles are played through a track of extractors, see omaf.c
+		if ((read->smode==MP4DMX_SPLIT) && !read->alltk && !read->tkid && (streamtype==GF_STREAM_VISUAL)
+		        && !isor_play_with_tiles(read->mov, i+1))
+			continue;
+
 		isor_declare_track(read, NULL, i+1, stsd_idx, streamtype, use_iod);
 
 		if (read->tkid)

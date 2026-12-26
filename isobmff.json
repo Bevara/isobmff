@@ -1,12 +1,11 @@
 {
     "name": "isobmff",
-    "version": "1.0.15",
-    "description": "ISOBMF demultiplexer/multiplexer",
+    "version": "1.0.17",
+    "description": "ISOBMFF demultiplexer",
     "filters": [
-        "mp4dmx",
-        "mp4mx"
+        "mp4dmx"
     ],
-    "help": "This filter multiplexes and demultiplexes ISOBMF (14496-12 and derived specifications). It reads the projection, region-wise packing, rotation and stereo layout of 360-degree videos in OMAF (23090-2), and the pictures that OMAF builds from the tiles of other tracks for a viewport.",
+    "help": "This filter reads the files of the ISO base media family: MP4, MOV, 3GP, CMAF fragments, HEIF, AVIF and Motion JPEG 2000 (ISO/IEC 14496-12 and derived specifications). It reads the projection, region-wise packing, rotation and stereo layout of 360-degree videos in OMAF (23090-2), and the pictures that OMAF builds from the tiles of other tracks for a viewport. Writing MP4 files is the work of mp4mx.",
     "support": [
         "image",
         "audio",
@@ -14,8 +13,7 @@
     ],
     "sources": "https://codeload.github.com/Bevara/isobmff/zip/refs/heads/main",
     "filter_source": {
-        "mp4dmx": "isoffin_read.c",
-        "mp4mx": "mux_isom.c"
+        "mp4dmx": "isoffin_read.c"
     },
     "extension": {
         "heif": "img",

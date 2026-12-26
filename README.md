@@ -1,6 +1,5 @@
 # isobmff
-This filter multiplexes and demultiplexes ISOBMF (14496-12 and derived specifications).
-
+This filter reads the files of the ISO base media family: MP4, MOV, 3GP, CMAF fragments, HEIF, AVIF and Motion JPEG 2000 (ISO/IEC 14496-12 and derived specifications). It reads the projection, region-wise packing, rotation and stereo layout of 360-degree videos in OMAF (23090-2), and the pictures that OMAF builds from the tiles of other tracks for a viewport. Writing MP4 files is the work of mp4mx.
 
 ## Requirements
 

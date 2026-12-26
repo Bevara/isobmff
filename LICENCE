@@ -1,11 +1,9 @@
 SPDX-License-Identifier: LGPL-2.1-or-later
 
-isobmff - ISOBMFF (ISO/IEC 14496-12) demultiplexer and multiplexer accessor
+isobmff - ISOBMFF demultiplexer accessor
 
 The filter sources come from GPAC, Copyright (c) Telecom Paris, adapted by
-Bevara Technologies, LLC (Copyright (c) 2026 Bevara Technologies, LLC). The accessor statically links FFmpeg's
-libavcodec, libavformat and libavutil (lib/), built without --enable-gpl or
---enable-nonfree and therefore under the same licence.
+Bevara Technologies, LLC (Copyright (c) 2026 Bevara Technologies, LLC).
 
 This program is free software; you can redistribute it and/or modify it under
 the terms of the GNU Lesser General Public License as published by the Free

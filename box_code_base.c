@@ -24,6 +24,7 @@
  */
 
 #include <gpac/internal/isomedia_dev.h>
+#include "av2.h"
 
 
 #ifndef GPAC_DISABLE_ISOM
@@ -7526,6 +7527,8 @@ static GF_Err gf_isom_check_sample_desc(GF_TrackBox *trak)
 		case GF_ISOM_BOX_TYPE_LHV1:
 		case GF_ISOM_BOX_TYPE_LHE1:
 		case GF_ISOM_BOX_TYPE_AV01:
+		case AV2_BOX_TYPE_AV02:
+		case AV2_BOX_TYPE_AU02:
 		case GF_ISOM_BOX_TYPE_VP08:
 		case GF_ISOM_BOX_TYPE_VP09:
 		case GF_ISOM_BOX_TYPE_VP10:

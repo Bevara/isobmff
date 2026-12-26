@@ -317,6 +317,7 @@ void pixi_box_del(GF_Box *a)
 {
 	GF_PixelInformationPropertyBox *p = (GF_PixelInformationPropertyBox *)a;
 	if (p->bits_per_channel) gf_free(p->bits_per_channel);
+	if (p->channels) gf_free(p->channels);
 	gf_free(p);
 }
 
@@ -325,12 +326,23 @@ GF_Err pixi_box_read(GF_Box *s, GF_BitStream *bs)
 	u32 i;
 	GF_PixelInformationPropertyBox *p = (GF_PixelInformationPropertyBox *)s;
 
-	if (p->version == 0 && p->flags == 0) {
+	/*Bevara: with flag 1, the kind of each channel follows the number of bits
+	(AV2 tracks). Nothing here needs it, it is only kept to be written again*/
+	if (p->version == 0 && p->flags <= 1) {
+		ISOM_DECREASE_SIZE(p, 1)
 		p->num_channels = gf_bs_read_u8(bs);
 		p->bits_per_channel = (u8 *)gf_malloc(p->num_channels);
 		for (i = 0; i < p->num_channels; i++) {
 			ISOM_DECREASE_SIZE(p, 1)
 			p->bits_per_channel[i] = gf_bs_read_u8(bs);
+		}
+		if (p->flags && p->size) {
+			if (p->size > 0x10000) return GF_ISOM_INVALID_FILE;
+			p->channels_size = (u32)p->size;
+			p->channels = gf_malloc(p->channels_size);
+			if (!p->channels) return GF_OUT_OF_MEM;
+			gf_bs_read_data(bs, p->channels, p->channels_size);
+			p->size = 0;
 		}
 		return GF_OK;
 	} else {
@@ -348,21 +360,22 @@ GF_Err pixi_box_write(GF_Box *s, GF_BitStream *bs)
 	GF_PixelInformationPropertyBox *p = (GF_PixelInformationPropertyBox*)s;
 
 	p->version = 0;
-	p->flags = 0;
+	p->flags = p->channels ? 1 : 0;
 	e = gf_isom_full_box_write(s, bs);
 	if (e) return e;
 	gf_bs_write_u8(bs, p->num_channels);
 	for (i = 0; i < p->num_channels; i++) {
 		gf_bs_write_u8(bs, p->bits_per_channel[i]);
 	}
+	if (p->channels) gf_bs_write_data(bs, p->channels, p->channels_size);
 	return GF_OK;
 }
 
 GF_Err pixi_box_size(GF_Box *s)
 {
 	GF_PixelInformationPropertyBox *p = (GF_PixelInformationPropertyBox*)s;
-	if (p->version == 0 && p->flags == 0) {
-		p->size += 1 + p->num_channels;
+	if (p->version == 0 && p->flags <= 1) {
+		p->size += 1 + p->num_channels + p->channels_size;
 		return GF_OK;
 	} else {
 		GF_LOG(GF_LOG_WARNING, GF_LOG_CONTAINER, ("version and flags for pixi box not supported" ));

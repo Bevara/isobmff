@@ -16,6 +16,7 @@ SET(ISOBMFF_SRC
         ${CMAKE_CURRENT_SOURCE_DIR}/isoffin_load.c
         ${CMAKE_CURRENT_SOURCE_DIR}/isoffin_read_ch.c
         ${CMAKE_CURRENT_SOURCE_DIR}/omaf.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/av2.c
         ${CMAKE_CURRENT_SOURCE_DIR}/av_parsers.c
         ${CMAKE_CURRENT_SOURCE_DIR}/avc_ext.c
         ${CMAKE_CURRENT_SOURCE_DIR}/bitstream.c

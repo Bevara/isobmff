@@ -24,6 +24,7 @@
  */
 
 #include "isoffin.h"
+#include "av2.h"
 #include "omaf.h"
 #include <gpac/iso639.h>
 #include <gpac/base_coding.h>
@@ -1107,6 +1108,16 @@ static void isor_declare_track(ISOMReader *read, ISOMChannel *ch, u32 track, u32
 			}
 			codec_id = GF_CODECID_AVS3_VIDEO;
 		}
+			break;
+
+		//Bevara: AV2, see av2.c
+		case AV2_BOX_TYPE_AV02:
+		case AV2_BOX_TYPE_AU02:
+			if (av2_get_config(read->mov, track, stsd_idx, &dsi, &dsi_size) != GF_OK) {
+				if (lang_desc) gf_odf_desc_del((GF_Descriptor *)lang_desc);
+				return;
+			}
+			codec_id = AV2_CODECID;
 			break;
 
 		case GF_ISOM_SUBTYPE_AC3:

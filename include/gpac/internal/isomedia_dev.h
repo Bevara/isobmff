@@ -4060,6 +4060,9 @@ typedef struct {
 	GF_ISOM_FULL_BOX
 	u8 num_channels;
 	u8 *bits_per_channel;
+	/*Bevara: with flag 1, the kind of each channel, kept as it is*/
+	u8 *channels;
+	u32 channels_size;
 } GF_PixelInformationPropertyBox;
 
 typedef struct {

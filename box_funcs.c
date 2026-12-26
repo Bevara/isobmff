@@ -24,6 +24,7 @@
  */
 
 #include <gpac/internal/isomedia_dev.h>
+#include "av2.h"
 
 #ifndef GPAC_DISABLE_ISOM
 
@@ -921,6 +922,8 @@ ISOM_BOX_IMPL_DECL(ccst)
 ISOM_BOX_IMPL_DECL(auxi)
 ISOM_BOX_IMPL_DECL(hvcc)
 ISOM_BOX_IMPL_DECL(av1c)
+/*Bevara: AV2, see av2.h*/
+ISOM_BOX_IMPL_DECL(av2c)
 ISOM_BOX_IMPL_DECL(av3c)
 ISOM_BOX_IMPL_DECL(dOps)
 ISOM_BOX_IMPL_DECL(iamf)
@@ -1472,6 +1475,12 @@ static struct box_registry_entry {
 	BOX_DEFINE_S(GF_ISOM_BOX_TYPE_AV1C, av1c, "av01 encv resv ipco dav1", "av1"),
 	SGPD_DEFINE( GF_ISOM_BOX_TYPE_SGPD, sgpd, "stbl traf", GF_ISOM_SAMPLE_GROUP_AV1S, "av1"),
 
+	//Bevara: AV2 in ISOBMFF boxes
+	BOX_DEFINE_S_CHILD(AV2_BOX_TYPE_AV02, video_sample_entry, "stsd", "av2"),
+	BOX_DEFINE_S_CHILD(AV2_BOX_TYPE_AU02, video_sample_entry, "stsd", "av2"),
+	BOX_DEFINE_S(AV2_BOX_TYPE_AV2C, av2c, "av02 encv resv ipco", "av2"),
+	BOX_DEFINE_S(AV2_BOX_TYPE_AU2C, av2c, "au02 encv resv", "av2"),
+
 	// VP8-9 boxes
 	FBOX_DEFINE_FLAGS_S( GF_ISOM_BOX_TYPE_VPCC, vpcc, "vp08 vp09 vp10 encv resv", 1, 0, "vp"),
 	BOX_DEFINE_S_CHILD( GF_ISOM_BOX_TYPE_VP08, video_sample_entry, "stsd", "vp"),
@@ -1526,7 +1535,7 @@ static struct box_registry_entry {
 	BOX_DEFINE_S( GF_ISOM_BOX_TYPE_COLR, colr, "video_sample_entry ipco encv resv", "iff"),
 	//defined as a secondary box for now to avoid conflicts with master hashes
 	BOX_DEFINE_S( GF_ISOM_BOX_TYPE_COLR, colr, "jp2h", "iff"),
-	FBOX_DEFINE_S( GF_ISOM_BOX_TYPE_PIXI, pixi, "ipco", 0, "iff"),
+	FBOX_DEFINE_S( GF_ISOM_BOX_TYPE_PIXI, pixi, "ipco av02 au02 encv resv", 0, "iff"),
 	FBOX_DEFINE_S( GF_ISOM_BOX_TYPE_RLOC, rloc, "ipco", 0, "iff"),
 	BOX_DEFINE_S( GF_ISOM_BOX_TYPE_IROT, irot, "ipco", "iff"),
 	BOX_DEFINE_S( GF_ISOM_BOX_TYPE_IMIR, imir, "ipco", "iff"),

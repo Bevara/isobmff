@@ -818,6 +818,44 @@ props_done:
 	return ch;
 }
 
+/* A LCEVC enhancement (ISO/IEC 23094-2) inside the samples of an AVC or HEVC track,
+ * that nothing in the file announces: the first sample tells, by a NAL unit of its own
+ * or a registered user data SEI message with V-Nova's code. The pid gets the property
+ * 'LCEV', without which the filter that decodes the enhancement is not called. */
+static void isor_check_lcevc(ISOMChannel *ch, Bool is_hevc)
+{
+	static const u8 vnova[4] = {0xB4, 0x00, 0x50, 0x00};
+	Bool found = GF_FALSE;
+	u32 pos = 0;
+	GF_ISOSample *samp;
+	/* its decoder only knows sizes on 4 bytes */
+	const GF_PropertyValue *dsi = gf_filter_pid_get_property(ch->pid, GF_PROP_PID_DECODER_CONFIG);
+	const u32 at = is_hevc ? 21 : 4;
+	if (!dsi || !dsi->value.data.ptr || (dsi->value.data.size <= at) || ((dsi->value.data.ptr[at] & 3) != 3))
+		return;
+	samp = gf_isom_get_sample(ch->owner->mov, ch->track, 1, NULL);
+	if (!samp)
+		return;
+	while (!found && (pos + 5 < samp->dataLength)) {
+		const u8 *nal = samp->data + pos + 4;
+		u32 i, type, size = ((u32)samp->data[pos] << 24) | ((u32)samp->data[pos + 1] << 16) | ((u32)samp->data[pos + 2] << 8) | samp->data[pos + 3];
+		if (!size || (size > samp->dataLength - pos - 4))
+			break;
+		type = is_hevc ? (nal[0] >> 1) & 0x3F : nal[0] & 0x1F;
+		if (is_hevc ? (type == 60 || type == 61) : (type == 25 || type == 27))
+			found = GF_TRUE;
+		else if (type == (is_hevc ? 39 : 6)) {
+			/* several messages may precede it */
+			for (i = 1; !found && (i + 4 <= size); i++)
+				found = !memcmp(nal + i, vnova, 4) ? GF_TRUE : GF_FALSE;
+		}
+		pos += 4 + size;
+	}
+	gf_isom_sample_del(&samp);
+	if (found)
+		gf_filter_pid_set_property(ch->pid, GF_4CC('L', 'C', 'E', 'V'), &PROP_UINT(1));
+}
+
 static void isor_declare_track(ISOMReader *read, ISOMChannel *ch, u32 track, u32 stsd_idx, u32 streamtype, Bool use_iod)
 {
 	u32 w, h, sr, nb_ch, nb_bps, codec_id, depends_on_id, esid, avg_rate, max_rate, buffer_size, audio_fmt, pix_fmt;
@@ -1682,10 +1720,14 @@ static void isor_declare_track(ISOMReader *read, ISOMChannel *ch, u32 track, u32
 		if (dims.mime_type)
 			gf_filter_pid_set_property_str(ch->pid, "meta:mime", &PROP_STRING(dims.mime_type));
 	}
-	else if (codec_id==GF_CODECID_AVC)
+	else if (codec_id==GF_CODECID_AVC) {
 		ch->check_avc_ps = (ch->owner->xps_check==MP4DMX_XPS_REMOVE) ? 1 : 0;
-	else if (codec_id==GF_CODECID_HEVC)
+		isor_check_lcevc(ch, GF_FALSE);
+	}
+	else if (codec_id==GF_CODECID_HEVC) {
 		ch->check_hevc_ps = (ch->owner->xps_check==MP4DMX_XPS_REMOVE) ? 1 : 0;
+		isor_check_lcevc(ch, GF_TRUE);
+	}
 	else if (codec_id==GF_CODECID_VVC)
 		ch->check_vvc_ps = (ch->owner->xps_check==MP4DMX_XPS_REMOVE) ? 1 : 0;
 	else if (codec_id==GF_CODECID_MHAS) {

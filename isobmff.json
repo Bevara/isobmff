@@ -1,6 +1,6 @@
 {
     "name": "isobmff",
-    "version": "1.0.21",
+    "version": "1.0.22",
     "description": "ISOBMFF demultiplexer",
     "filters": [
         "mp4dmx"
@@ -36,7 +36,8 @@
         "mm_solver_1.0.11",
         "mm_solver_1.0.15",
         "mm_solver_1.0.17",
-        "mm_solver_1.0.18"
+        "mm_solver_1.0.18",
+        "mm_solver_1.0.19"
     ],
     "patents": {
         "status": "expired",

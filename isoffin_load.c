@@ -853,7 +853,7 @@ static void isor_check_lcevc(ISOMChannel *ch, Bool is_hevc)
 	}
 	gf_isom_sample_del(&samp);
 	if (found)
-		gf_filter_pid_set_property(ch->pid, GF_4CC('L', 'C', 'E', 'V'), &PROP_UINT(1));
+		gf_filter_pid_set_property(ch->pid, GF_4CC('L', 'C', 'E', 'V'), &PROP_BOOL(GF_TRUE));
 }
 
 static void isor_declare_track(ISOMReader *read, ISOMChannel *ch, u32 track, u32 stsd_idx, u32 streamtype, Bool use_iod)
